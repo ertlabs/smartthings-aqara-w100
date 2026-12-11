@@ -14,7 +14,9 @@ It adds the three things the stock and generic drivers do not provide.
 
 ## The problem this solves
 
-The W100 does not honour standard ZCL reporting configuration. You can write `maximum report interval = 300` through a generic driver, read it back as 300, and the device will still report on its own schedule — with gaps of 30 to 50 minutes.
+The W100 does not honour standard ZCL (Zigbee Cluster Library) reporting configuration for its temperature and humidity. You can write `maximum report interval = 300` through a generic driver, read it back as 300, and the device will still report on its own schedule — with gaps of 30 to 50 minutes.
+
+Note the asymmetry, because it is easy to misread: the device ignores ZCL reporting configuration for temperature and humidity, but **requires** it for the buttons, which send nothing at all until it is written. See [Buttons](#buttons).
 
 That is not cosmetic. If you drive a thermostat or a boiler from this sensor, a SmartThings rule of the form *"when temperature ≤ X for 10 minutes, turn on"* is only re-evaluated when a new temperature event arrives. When the room sits just above the threshold and the sensor goes quiet, the rule is never re-evaluated and the heating never starts. Measured here: **5 hours with no heating** while the room slowly cooled.
 
@@ -137,104 +139,16 @@ If one button never fires while the others do, this is the first thing to try �
 
 The same fault has a second symptom that looks unrelated: **the child lock stops working.** It is a device-local function, toggled by holding plus and minus together, so it needs no driver support — but if one of those two buttons is not registering, the combination can never complete. On the test device the child lock came back by itself the moment the third button started reporting. One cause, two symptoms.
 
-### The child lock cannot be exposed to the app
+## Measured but not implemented
 
-The lock is device-local and nothing about it reaches the Zigbee link. Four independent measurements say so:
+Three things were investigated here and deliberately left out, each for a measured reason rather than a guess: the child lock, the secondary display line, and the rest of cluster `0xFCC0`.
 
-1. The two attributes suggested as candidates, `0x0277` and `0x0202`, both answer `UNSUPPORTED_ATTRIBUTE`.
-2. The `0x00F7` heartbeat bundle carries no tag that moves with the lock.
-3. Holding plus and minus to toggle the lock emits **no frame at all** — the device treats the gesture as local input and suppresses the button reports too.
-4. Every manufacturer-specific attribute that does exist and is small enough to hold a flag reads identically with the lock on and off:
+The measurements are in [MEASUREMENTS.md](MEASUREMENTS.md), including a table of which `0xFCC0` attributes exist on this device and which do not, the byte layout of the `0xFFF2` frames, and the method that made a battery-powered device answer every read.
 
-| Attribute | Lock on | Lock off |
-|---|---|---|
-| `0x00FF` | empty | empty |
-| `0x0009` | 0 | 0 |
-| `0x0168` | 0 | 0 |
-| `0x016F` | 0 | 0 |
-| `0x0170` | 2 | 2 |
-| `0x0171` | 4 | 4 |
-| `0x0173` | false | false |
+Also left out:
 
-So a `switch` capability for the child lock would have nothing to write to, and its state cannot even be displayed. The driver does not offer one. Zigbee2MQTT's W100 definition does not expose a child lock either, which is consistent.
-
-### What is actually on cluster `0xFCC0`
-
-Measured by reading attributes one at a time on a W100 with the older firmware. Values are whatever this device happened to hold; the point of the table is which attributes answer at all.
-
-**Present** — read returned `SUCCESS`:
-
-| Attribute | Type | Value seen | Apparent meaning |
-|---|---|---|---|
-| `0x0009` | Uint8 | 0 | unknown |
-| `0x00F7` | OctetString | TLV bundle | the Xiaomi heartbeat |
-| `0x00FF` | OctetString | empty | unknown |
-| `0x0165` | Uint8 | 3 | temperature report mode |
-| `0x0166` | Int16 | -2000 | low temperature alarm, -20.00 °C |
-| `0x0167` | Int16 | 6000 | high temperature alarm, 60.00 °C |
-| `0x0168` | Uint8 | 0 | unknown |
-| `0x0169` | Uint32 | 1000 | a period, milliseconds |
-| `0x016D` | Int16 | 0 | low humidity alarm, 0% |
-| `0x016E` | Int16 | 9999 | high humidity alarm, 99.99% |
-| `0x016F` | Uint8 | 0 | unknown |
-| `0x0170` | Uint8 | 2 | unknown |
-| `0x0171` | Uint8 | 4 | unknown |
-| `0x0172` | Uint32 | 0 | sensor mode, 0 = internal |
-| `0x0173` | Boolean | false | unknown |
-
-`0x0163`, `0x0164`, `0x016B` and `0x016C` are not in the table because the driver writes them; their write responses return `SUCCESS`, so they exist too.
-
-**Absent** — read returned `UNSUPPORTED_ATTRIBUTE`:
-
-`0x000A`, `0x00F0`, `0x0160`, `0x0161`, `0x0174`, `0x0175`, `0x0176`, `0x0177`, `0x0178`, `0x0179`, `0x017A`, `0x017B`, `0x017C`, `0x017D`, `0x017E`, `0x017F`, `0x0180`, `0x0181`, `0x0200`, `0x0201`, `0x0202`, `0x0203`, `0x0204`, `0x0276`, `0x0277`, `0x0278`
-
-A practical note for anyone repeating this: the device drops most of a long burst. Thirty-four reads sent back to back produced twelve answers. Sent in pages of six, 1.2 seconds apart, every single read was answered.
-
-Because of this the driver keeps the burst as short as it can: it configures endpoints 1-3 only, and `refresh` re-sends both the bindings and the reporting configuration so a missed packet can always be retried by hand.
-
-### The secondary display line: frames accepted, screen stays blank
-
-The W100's LCD has a middle line, blank in normal use, which Aqara uses to show a reading from an external sensor. Driving it from a driver was attempted and measured in full. **It does not work on this device**, but the measurements are worth recording because the frame format turned out to be correct.
-
-The mechanism is a framed payload written to manufacturer-specific attribute `0xFFF2` on cluster `0xFCC0`, manufacturer code `0x115F`. Three actions exist:
-
-| Action byte | Purpose | Body length |
-|---|---|---|
-| `0x02` | link a channel | 47 |
-| `0x05` | send a value | 16 |
-| `0x04` | unlink a channel | 25 |
-
-Frame header: `AA 71`, then total-length-minus-six, then `0x44`, a counter, then a checksum equal to `(512 - sum of the first five bytes) & 0xFF`. Then the action byte, `0x41` (octet string) and the body length.
-
-The link body is a timestamp (4 bytes, big-endian), a channel marker, the device's own IEEE, a source-sensor IEEE, a channel selector (`00 01 00 55` temperature, `00 02 00 55` humidity), a constant, a UTF-8 label, and a nine-byte tail whose meaning is unknown. The value body is the source IEEE, the channel selector, and the value multiplied by 100 as a big-endian IEEE-754 float32 — 21.5 °C becomes `45 06 60 00`.
-
-Counters are not what you would guess: link frames use `0x13` for temperature and `0x12` for humidity, but **both** value frames use `0x12`.
-
-What was measured:
-
-| Step | Result |
-|---|---|
-| Link temperature channel only | write `SUCCESS`, `0x0172` unchanged at 0 |
-| Link **both** channels | write `SUCCESS`, `0x0172` becomes **2** |
-| Value frames, counters `0x12` and `0x13` | all `SUCCESS`, display unchanged |
-| Write `0x0172` = 3 directly | `SUCCESS`, read back as 3, display unchanged |
-| Unlink both channels, write `0x0172` = 0 | restored, read back as 0 |
-
-Two findings matter beyond the display itself:
-
-- **Both channels must be linked** before the device changes mode. Linking temperature alone is accepted and does nothing.
-- **External mode does not hijack the device's own measurement.** With `0x0172` at 2 and an external value of 24.0 °C supplied, the device kept reporting its own sensor — 25.2 °C in the app, 25.2 °C on its own screen. Anything that depends on this device's temperature, such as a heating automation, is unaffected by the mode.
-
-A `SUCCESS` on a `0xFFF2` write means only that the device accepted the octet string. `0xFFF2` is a container; the device acknowledges the ZCL write whether or not it acts on the frame inside. Do not read it as confirmation.
-
-Buttons were verified working after the rollback: all three endpoints reported twice in order.
-
-The device never requested a value on its own, and the display never changed. The firmware here reports `ApplicationVersion 0x29` and does not support `SWBuildID`, so it cannot be compared against the versions where this reportedly works. The frame builders are left in `lumi.lua`, byte-verified but uncalled.
-
-## Not implemented
-
-- The W100's thermostat-binding mode, external temperature sensor input and display control. The attributes are known (`0x0172`, `0x0173`, `0x016F`) but untested here.
-- High/low temperature and humidity alarms (`0x0166`, `0x0167`, `0x016D`, `0x016E`).
+- The W100's thermostat-binding mode and display control.
+- High/low temperature and humidity alarms (`0x0166`, `0x0167`, `0x016D`, `0x016E`). These attributes exist and hold sensible values; nothing is done with them.
 
 Pull requests welcome.
 
