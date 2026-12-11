@@ -139,14 +139,56 @@ The same fault has a second symptom that looks unrelated: **the child lock stops
 
 ### The child lock cannot be exposed to the app
 
-The lock is device-local and there is no attribute to drive it from a driver. Two manufacturer-specific attributes on `0xFCC0` have been suggested as candidates; both were read on a W100 running the older firmware and both answered `UNSUPPORTED_ATTRIBUTE`:
+The lock is device-local and nothing about it reaches the Zigbee link. Four independent measurements say so:
 
-| Attribute | Read result |
-|---|---|
-| `0x0277` | `UNSUPPORTED_ATTRIBUTE` |
-| `0x0202` | `UNSUPPORTED_ATTRIBUTE` |
+1. The two attributes suggested as candidates, `0x0277` and `0x0202`, both answer `UNSUPPORTED_ATTRIBUTE`.
+2. The `0x00F7` heartbeat bundle carries no tag that moves with the lock.
+3. Holding plus and minus to toggle the lock emits **no frame at all** — the device treats the gesture as local input and suppresses the button reports too.
+4. Every manufacturer-specific attribute that does exist and is small enough to hold a flag reads identically with the lock on and off:
 
-Zigbee2MQTT's W100 definition does not expose a child lock either, which is consistent: the lock appears to live entirely in the device's own firmware and never reaches the wire. So a `switch` capability for it would have nothing to write to, and the driver does not offer one. If a newer firmware ever exposes it, the attribute will have to be found by measurement, not by guesswork.
+| Attribute | Lock on | Lock off |
+|---|---|---|
+| `0x00FF` | empty | empty |
+| `0x0009` | 0 | 0 |
+| `0x0168` | 0 | 0 |
+| `0x016F` | 0 | 0 |
+| `0x0170` | 2 | 2 |
+| `0x0171` | 4 | 4 |
+| `0x0173` | false | false |
+
+So a `switch` capability for the child lock would have nothing to write to, and its state cannot even be displayed. The driver does not offer one. Zigbee2MQTT's W100 definition does not expose a child lock either, which is consistent.
+
+### What is actually on cluster `0xFCC0`
+
+Measured by reading attributes one at a time on a W100 with the older firmware. Values are whatever this device happened to hold; the point of the table is which attributes answer at all.
+
+**Present** — read returned `SUCCESS`:
+
+| Attribute | Type | Value seen | Apparent meaning |
+|---|---|---|---|
+| `0x0009` | Uint8 | 0 | unknown |
+| `0x00F7` | OctetString | TLV bundle | the Xiaomi heartbeat |
+| `0x00FF` | OctetString | empty | unknown |
+| `0x0165` | Uint8 | 3 | temperature report mode |
+| `0x0166` | Int16 | -2000 | low temperature alarm, -20.00 °C |
+| `0x0167` | Int16 | 6000 | high temperature alarm, 60.00 °C |
+| `0x0168` | Uint8 | 0 | unknown |
+| `0x0169` | Uint32 | 1000 | a period, milliseconds |
+| `0x016D` | Int16 | 0 | low humidity alarm, 0% |
+| `0x016E` | Int16 | 9999 | high humidity alarm, 99.99% |
+| `0x016F` | Uint8 | 0 | unknown |
+| `0x0170` | Uint8 | 2 | unknown |
+| `0x0171` | Uint8 | 4 | unknown |
+| `0x0172` | Uint32 | 0 | sensor mode, 0 = internal |
+| `0x0173` | Boolean | false | unknown |
+
+`0x0163`, `0x0164`, `0x016B` and `0x016C` are not in the table because the driver writes them; their write responses return `SUCCESS`, so they exist too.
+
+**Absent** — read returned `UNSUPPORTED_ATTRIBUTE`:
+
+`0x000A`, `0x00F0`, `0x0160`, `0x0161`, `0x0174`, `0x0175`, `0x0176`, `0x0177`, `0x0178`, `0x0179`, `0x017A`, `0x017B`, `0x017C`, `0x017D`, `0x017E`, `0x017F`, `0x0180`, `0x0181`, `0x0200`, `0x0201`, `0x0202`, `0x0203`, `0x0204`, `0x0276`, `0x0277`, `0x0278`
+
+A practical note for anyone repeating this: the device drops most of a long burst. Thirty-four reads sent back to back produced twelve answers. Sent in pages of six, 1.2 seconds apart, every single read was answered.
 
 Because of this the driver keeps the burst as short as it can: it configures endpoints 1-3 only, and `refresh` re-sends both the bindings and the reporting configuration so a missed packet can always be retried by hand.
 
