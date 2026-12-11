@@ -152,16 +152,6 @@ Also left out:
 
 Pull requests welcome.
 
-## Credits
-
-No code was copied from these projects — SmartThings Edge drivers are Lua against a different API — but the protocol knowledge came from them and each was cross-checked against the other:
-
-- **[kkossev/Hubitat](https://github.com/kkossev/Hubitat)** — the Hubitat W100 driver (Apache 2.0). Source of the TLV battery structure, the button endpoint map and the action value lookup.
-- **[Koenkk/zigbee-herdsman-converters](https://github.com/Koenkk/zigbee-herdsman-converters)** — Zigbee2MQTT device converters (MIT). Source of the `0xFCC0` attribute IDs, data types, scales and the `0x115F` manufacturer code.
-- **[Mariano-Github/Edge-Drivers-Beta](https://github.com/Mariano-Github/Edge-Drivers-Beta)** — the Lua pattern for manufacturer-specific attribute writes on SmartThings Edge.
-
-Where the two primary sources disagreed, the device settled it: Zigbee2MQTT gives `temp_period` a range of 1–600 s and kkossev's driver 1–10 s. A write of 300 000 ms was accepted and read back, so 1–600 is correct.
-
 ## Licence
 
 Apache License 2.0 — see [LICENSE](LICENSE).
