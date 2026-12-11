@@ -192,6 +192,114 @@ function lumi.build_legacy_mode_body(eui, on)
   return prefix .. eui .. string.rep("\0", 12)
 end
 
+-- ---------------------------------------------------------------------------
+-- Harici sensor ekrani (ikinci satir) - CALISMIYOR, CAGRILMIYOR
+-- ---------------------------------------------------------------------------
+-- Asagidaki cerceve ureticileri HICBIR YERDEN CAGRILMIYOR. 11 Aralik 2026'da
+-- olculdu: cerceveler cihaz tarafindan kabul ediliyor, sensor modu degisiyor,
+-- ama ekranin orta satiri bos kaliyor. Ayrintili olcum README'de.
+--
+-- Silinmediler, cunku bayt duzeyinde dogrulanmis durumdalar: altisi da
+-- referans vektorlerle birebir ayni cikti. Firmware yenilendiginde ya da
+-- eksik parca bulundugunda yeniden turetilmeleri gerekmesin diye duruyorlar.
+--
+-- W100'un ekranindaki orta satira disaridan bir sicaklik ya da nem degeri
+-- yazdirmak icin 0xFFF2 uzerinden iki cerceve gerekiyor:
+--   eylem 0x02  baglama (47 bayt govde) - kanali kuruyor
+--   eylem 0x05  deger   (16 bayt govde) - gosterilecek sayiyi gonderiyor
+--   eylem 0x04  cozme   (25 bayt govde) - kanali kaldiriyor
+--
+-- Bayt duzeni zha-device-handlers PR #5508'in test vektorlerinden alindi
+-- (mitchpond). Saglama kurali bizim build_frame'imizle birebir uyusuyor,
+-- dort referans cercevede dogrulandi.
+--
+-- Aciklamasi bilinmeyen sabitler oldugu gibi kopyalandi. Bunlar tahmin
+-- degil, calistigi bildirilen cercevelerden alinan gercek baytlar; ama ne
+-- anlama geldiklerini bilmiyoruz, o yuzden degistirilmemeleri gerekiyor.
+
+-- Kaynak sensorun kimligi. Referans cercevelerdeki Xiaomi onekli deger
+-- oldugu gibi kullaniliyor: cihaz bunu sadece kanal kimligi olarak
+-- tutuyor, gercek bir cihaza karsilik gelmesi gerekmiyor.
+local SOURCE_EUI = "\x00\x15\x8D\x00\x01\x9D\x1B\x98"
+
+-- Baglama govdesinin ortasindaki, anlami bilinmeyen sabit.
+local LINK_CONST = "\x15\x0A\x01\x00\x00\x01\x06"
+
+lumi.CHANNEL = {
+  temperature = {
+    counter = 0x13,
+    marker  = 0x14,
+    select  = "\x00\x01\x00\x55",
+    label   = "\xE6\xB8\xA9\xE5\xBA\xA6", -- UTF-8 "sicaklik"
+    tail    = "\x00\x00\x00\x00\x00\x01\x02\x07\x63",
+  },
+  humidity = {
+    counter = 0x12,
+    marker  = 0x15,
+    select  = "\x00\x02\x00\x55",
+    label   = "\xE6\xB9\xBF\xE5\xBA\xA6", -- UTF-8 "nem"
+    tail    = "\x00\x00\x00\x00\x00\x01\x02\x08\x65",
+  },
+}
+
+--- Zaman damgasi: 4 bayt, en anlamli bayt onde.
+local function time_bytes()
+  return string.pack(">I4", os.time() & 0xFFFFFFFF)
+end
+
+--- Baglama govdesi: zaman(4) + im(1) + cihaz EUI(8) + kaynak EUI(8)
+--- + kanal(4) + sabit(7) + etiket(6) + kuyruk(9) = 47 bayt.
+function lumi.build_link_body(device, channel)
+  local ch = lumi.CHANNEL[channel]
+  local eui = lumi.eui_bytes(device)
+  if ch == nil or eui == nil then return nil end
+  return time_bytes() .. string.char(ch.marker) .. eui
+    .. SOURCE_EUI .. ch.select .. LINK_CONST .. ch.label .. ch.tail
+end
+
+--- Cozme govdesi: zaman(4) + im(1) + cihaz EUI(8) + sifir(12) = 25 bayt.
+function lumi.build_unlink_body(device, channel)
+  local ch = lumi.CHANNEL[channel]
+  local eui = lumi.eui_bytes(device)
+  if ch == nil or eui == nil then return nil end
+  return time_bytes() .. string.char(ch.marker) .. eui .. string.rep("\0", 12)
+end
+
+--- Deger govdesi: kaynak EUI(8) + kanal(4) + float32(4) = 16 bayt.
+--- Deger, yuz kati alinip big-endian IEEE-754 float32 olarak gidiyor:
+--- 21,5 derece -> 2150 -> 0x45066000 (referans vektorle dogrulandi).
+function lumi.build_value_body(channel, value)
+  local ch = lumi.CHANNEL[channel]
+  if ch == nil or type(value) ~= "number" then return nil end
+  local scaled = math.floor(value * 100 + 0.5)
+  return SOURCE_EUI .. ch.select .. string.pack(">f", scaled)
+end
+
+--- Ucunu birden olusturur. frame_type her zaman 0x44.
+function lumi.link_frame(device, channel)
+  local body = lumi.build_link_body(device, channel)
+  if body == nil then return nil end
+  return lumi.build_frame(0x44, lumi.CHANNEL[channel].counter, 0x02, body)
+end
+
+function lumi.unlink_frame(device, channel)
+  local body = lumi.build_unlink_body(device, channel)
+  if body == nil then return nil end
+  return lumi.build_frame(0x44, lumi.CHANNEL[channel].counter, 0x04, body)
+end
+
+--- Deger cerceveleri, kanal hangisi olursa olsun sayac 0x12 kullaniyor.
+--- Referans vektorlerde hem sicaklik hem nem deger cercevesi 0x12 tasiyor;
+--- sayac kanala bagli degil. Baglama ve cozme cerceveleri ise kanala gore
+--- 0x13 (sicaklik) / 0x12 (nem) kullaniyor.
+local VALUE_COUNTER = 0x12
+
+function lumi.value_frame(device, channel, value, counter)
+  local body = lumi.build_value_body(channel, value)
+  if body == nil then return nil end
+  return lumi.build_frame(0x44, counter or VALUE_COUNTER, 0x05, body)
+end
+
 --- 0xFFF2'ye octet string yazar. Varsayilan yanit kapatiliyor: Z2M de
 --- boyle yapiyor, cihaz bu cerceveye ZCL yaniti beklemiyor.
 function lumi.write_frame(device, frame)

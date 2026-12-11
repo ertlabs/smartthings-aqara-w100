@@ -192,6 +192,45 @@ A practical note for anyone repeating this: the device drops most of a long burs
 
 Because of this the driver keeps the burst as short as it can: it configures endpoints 1-3 only, and `refresh` re-sends both the bindings and the reporting configuration so a missed packet can always be retried by hand.
 
+### The secondary display line: frames accepted, screen stays blank
+
+The W100's LCD has a middle line, blank in normal use, which Aqara uses to show a reading from an external sensor. Driving it from a driver was attempted and measured in full. **It does not work on this device**, but the measurements are worth recording because the frame format turned out to be correct.
+
+The mechanism is a framed payload written to manufacturer-specific attribute `0xFFF2` on cluster `0xFCC0`, manufacturer code `0x115F`. Three actions exist:
+
+| Action byte | Purpose | Body length |
+|---|---|---|
+| `0x02` | link a channel | 47 |
+| `0x05` | send a value | 16 |
+| `0x04` | unlink a channel | 25 |
+
+Frame header: `AA 71`, then total-length-minus-six, then `0x44`, a counter, then a checksum equal to `(512 - sum of the first five bytes) & 0xFF`. Then the action byte, `0x41` (octet string) and the body length.
+
+The link body is a timestamp (4 bytes, big-endian), a channel marker, the device's own IEEE, a source-sensor IEEE, a channel selector (`00 01 00 55` temperature, `00 02 00 55` humidity), a constant, a UTF-8 label, and a nine-byte tail whose meaning is unknown. The value body is the source IEEE, the channel selector, and the value multiplied by 100 as a big-endian IEEE-754 float32 — 21.5 °C becomes `45 06 60 00`.
+
+Counters are not what you would guess: link frames use `0x13` for temperature and `0x12` for humidity, but **both** value frames use `0x12`.
+
+What was measured:
+
+| Step | Result |
+|---|---|
+| Link temperature channel only | write `SUCCESS`, `0x0172` unchanged at 0 |
+| Link **both** channels | write `SUCCESS`, `0x0172` becomes **2** |
+| Value frames, counters `0x12` and `0x13` | all `SUCCESS`, display unchanged |
+| Write `0x0172` = 3 directly | `SUCCESS`, read back as 3, display unchanged |
+| Unlink both channels, write `0x0172` = 0 | restored, read back as 0 |
+
+Two findings matter beyond the display itself:
+
+- **Both channels must be linked** before the device changes mode. Linking temperature alone is accepted and does nothing.
+- **External mode does not hijack the device's own measurement.** With `0x0172` at 2 and an external value of 24.0 °C supplied, the device kept reporting its own sensor — 25.2 °C in the app, 25.2 °C on its own screen. Anything that depends on this device's temperature, such as a heating automation, is unaffected by the mode.
+
+A `SUCCESS` on a `0xFFF2` write means only that the device accepted the octet string. `0xFFF2` is a container; the device acknowledges the ZCL write whether or not it acts on the frame inside. Do not read it as confirmation.
+
+Buttons were verified working after the rollback: all three endpoints reported twice in order.
+
+The device never requested a value on its own, and the display never changed. The firmware here reports `ApplicationVersion 0x29` and does not support `SWBuildID`, so it cannot be compared against the versions where this reportedly works. The frame builders are left in `lumi.lua`, byte-verified but uncalled.
+
 ## Not implemented
 
 - The W100's thermostat-binding mode, external temperature sensor input and display control. The attributes are known (`0x0172`, `0x0173`, `0x016F`) but untested here.

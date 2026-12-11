@@ -23,6 +23,7 @@ local lumi = require "lumi"
 local TemperatureMeasurement = zcl_clusters.TemperatureMeasurement
 local RelativeHumidity = zcl_clusters.RelativeHumidity
 local PowerConfiguration = zcl_clusters.PowerConfiguration
+local Basic = zcl_clusters.Basic
 
 local MULTISTATE_INPUT_CLUSTER = 0x0012
 local PRESENT_VALUE_ATTR = 0x0055
