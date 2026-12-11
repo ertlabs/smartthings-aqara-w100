@@ -84,8 +84,6 @@ Each reports `pushed`, `held` and `double`. The device also sends a release even
 
 **If one button never fires while the others do:** press any button on the device, then immediately hit `Refresh`. This is a sleepy device and it drops part of the configuration burst; a press keeps it awake long enough for the rest to land. Try this before re-pairing, and well before suspecting the hardware. A child lock that has stopped responding is the same fault — the lock needs plus and minus together, so it cannot complete while one of them is silent.
 
-Measurements taken on this device, including the ones that led nowhere, are in `MEASUREMENTS.md`.
-
 ## Licence
 
 Apache License 2.0 — see `LICENSE`.
