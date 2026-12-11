@@ -32,11 +32,6 @@ lumi.ATTR = {
   SENSOR_MODE      = 0x0172, -- uint32, salt okunur: ic/dis sensor
   THERMOSTAT_TLV   = 0x0174, -- octet string, yeni firmware: abonelik TLV'si
   HA_PROBE         = 0x0175, -- yoklama: desteklenmiyorsa firmware eski
-  -- Cocuk kilidi adaylari: disaridan onerilen tahminler, Z2M'in W100
-  -- tanimindan gelmiyorlar. Sadece OKUNUYORLAR. SUCCESS donerse attribute
-  -- gercek, UNSUPPORTED_ATTRIBUTE donerse tahmin yanlis.
-  CHILD_LOCK_A     = 0x0277,
-  CHILD_LOCK_B     = 0x0202,
   LUMI_FRAME       = 0xFFF2, -- octet string, eski firmware: PMTSD cercevesi
 }
 

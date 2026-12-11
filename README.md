@@ -137,6 +137,17 @@ If one button never fires while the others do, this is the first thing to try â€
 
 The same fault has a second symptom that looks unrelated: **the child lock stops working.** It is a device-local function, toggled by holding plus and minus together, so it needs no driver support â€” but if one of those two buttons is not registering, the combination can never complete. On the test device the child lock came back by itself the moment the third button started reporting. One cause, two symptoms.
 
+### The child lock cannot be exposed to the app
+
+The lock is device-local and there is no attribute to drive it from a driver. Two manufacturer-specific attributes on `0xFCC0` have been suggested as candidates; both were read on a W100 running the older firmware and both answered `UNSUPPORTED_ATTRIBUTE`:
+
+| Attribute | Read result |
+|---|---|
+| `0x0277` | `UNSUPPORTED_ATTRIBUTE` |
+| `0x0202` | `UNSUPPORTED_ATTRIBUTE` |
+
+Zigbee2MQTT's W100 definition does not expose a child lock either, which is consistent: the lock appears to live entirely in the device's own firmware and never reaches the wire. So a `switch` capability for it would have nothing to write to, and the driver does not offer one. If a newer firmware ever exposes it, the attribute will have to be found by measurement, not by guesswork.
+
 Because of this the driver keeps the burst as short as it can: it configures endpoints 1-3 only, and `refresh` re-sends both the bindings and the reporting configuration so a missed packet can always be retried by hand.
 
 ## Not implemented

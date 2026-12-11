@@ -451,14 +451,15 @@ local function do_refresh(driver, device)
   device:send(lumi.read(device, lumi.ATTR.THERMOSTAT_TLV))
   device:send(lumi.read(device, lumi.ATTR.SENSOR_MODE))
 
-  -- Yoklama: cocuk kilidi icin yazilabilir bir attribute var mi?
-  device:send(lumi.read(device, lumi.ATTR.CHILD_LOCK_A))
-  device:send(lumi.read(device, lumi.ATTR.CHILD_LOCK_B))
-
   -- Cocuk kilidi icin burada yapilacak bir sey yok: cihazin kendi yerel
   -- islevi, arti ve eksi birlikte basili tutularak acilip kapaniyor.
   -- Bir donem calismiyor gorunmesinin sebebi eksi tusunun kaydedilmemesiydi,
   -- yani kombinasyon hic tamamlanmiyordu. Ayri bir sorun degildi.
+  --
+  -- Uygulamadan acip kapatmak mumkun degil. 0xFCC0 uzerinde onerilen iki
+  -- attribute 11 Aralik 2026'da okundu, ikisi de UNSUPPORTED_ATTRIBUTE
+  -- dondu: 0x0277 ve 0x0202. Zigbee2MQTT'nin W100 tanimi da cocuk kilidi
+  -- icin bir attribute tanimlamiyor. Kilit yalnizca cihazin icinde yasiyor.
 
   -- Refresh ayni zamanda "ayarlari yeniden yaz" dugmesi gorevi goruyor.
   -- Pilli cihaz ilk yazmayi kacirmis olabilir; bu her zaman elle tekrar
