@@ -1,0 +1,119 @@
+name: w100
+components:
+  - id: main
+    label: Sensor
+    capabilities:
+      - id: temperatureMeasurement
+        version: 1
+      - id: relativeHumidityMeasurement
+        version: 1
+      - id: battery
+        version: 1
+      - id: refresh
+        version: 1
+    categories:
+      - name: MultiFunctionalSensor
+  - id: button1
+    label: Plus
+    capabilities:
+      - id: button
+        version: 1
+    categories:
+      - name: RemoteController
+  - id: button2
+    label: Orta
+    capabilities:
+      - id: button
+        version: 1
+    categories:
+      - name: RemoteController
+  - id: button3
+    label: Minus
+    capabilities:
+      - id: button
+        version: 1
+    categories:
+      - name: RemoteController
+
+preferences:
+  - name: tempReportMode
+    title: 'Sicaklik bildirim modu'
+    description: 'Cihazin sicakligi hangi kurala gore bildirecegi'
+    required: false
+    preferenceType: enumeration
+    definition:
+      options:
+        '0': 'Kapali'
+        '1': 'Sadece esik'
+        '2': 'Sadece periyot'
+        '3': 'Esik + periyot'
+      default: '3'
+
+  - name: tempThreshold
+    title: 'Sicaklik esigi (0,1 C adimli)'
+    description: '2 = 0,2 C. Bu kadar sapma olunca hemen bildirir. Aralik 2-30.'
+    required: false
+    preferenceType: integer
+    definition:
+      minimum: 2
+      maximum: 30
+      default: 2
+
+  - name: tempPeriod
+    title: 'Sicaklik periyodu (saniye)'
+    description: 'Hicbir sey degismese de bu kadar sonra bildirir (kalp atisi).'
+    required: false
+    preferenceType: integer
+    definition:
+      minimum: 1
+      maximum: 600
+      default: 300
+
+  - name: humiReportMode
+    title: 'Nem bildirim modu'
+    required: false
+    preferenceType: enumeration
+    definition:
+      options:
+        '0': 'Kapali'
+        '1': 'Sadece esik'
+        '2': 'Sadece periyot'
+        '3': 'Esik + periyot'
+      default: '1'
+
+  - name: humiThreshold
+    title: 'Nem esigi (%)'
+    description: 'Aralik 2-10.'
+    required: false
+    preferenceType: integer
+    definition:
+      minimum: 2
+      maximum: 10
+      default: 5
+
+  - name: battMinMv
+    title: 'Pil %0 gerilimi (mV)'
+    description: 'Yuzde hesabinin alt siniri. 2 AAA icin 2200 makul.'
+    required: false
+    preferenceType: integer
+    definition:
+      minimum: 1000
+      maximum: 3000
+      default: 2200
+
+  - name: battMaxMv
+    title: 'Pil %100 gerilimi (mV)'
+    description: 'Yuzde hesabinin ust siniri. 2 AAA icin 3000 makul.'
+    required: false
+    preferenceType: integer
+    definition:
+      minimum: 2000
+      maximum: 4000
+      default: 3000
+
+  - name: logDebug
+    title: 'Ayrintili kayit (CLI)'
+    required: false
+    preferenceType: boolean
+    definition:
+      default: true

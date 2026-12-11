@@ -1,0 +1,12 @@
+# Hesap kimlikleri ve yerel kurulum notlari - depoya girmez
+KURULUM.md
+SIFIRLAMA-NOTU.md
+
+# Yerel arac
+denetle.py
+
+# Kayitlar ve gecici dosyalar
+*.log
+__pycache__/
+.DS_Store
+Thumbs.db

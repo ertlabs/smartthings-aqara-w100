@@ -1,0 +1,5 @@
+name: 'Aqara Climate Sensor W100'
+packageKey: 'aqara-w100-th-s04d'
+description: 'Aqara Climate Sensor W100 (TH-S04D): temperature, humidity, battery, three buttons and Aqara-native reporting settings'
+permissions:
+  zigbee: {}
