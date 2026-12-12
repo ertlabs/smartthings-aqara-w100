@@ -1,15 +1,11 @@
-# Hesap kimlikleri ve yerel kurulum notlari - depoya girmez
+# Local working files, not part of the driver
 KURULUM.md
 SIFIRLAMA-NOTU.md
-
-# Yerelde ve Drive'da tutuluyor, depoya girmez
 MEASUREMENTS.md
 forum-post-draft.md
-
-# Yerel arac
 denetle.py
 
-# Kayitlar ve gecici dosyalar
+# Logs and temporary files
 *.log
 __pycache__/
 .DS_Store
