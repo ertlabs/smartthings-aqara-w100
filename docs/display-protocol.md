@@ -102,17 +102,10 @@ display, which is a useful signal: the indicator goes dark the moment the
 subscription is torn down.
 
 It costs the buttons. **While thermostat mode is on, the three buttons stop
-sending multistate reports entirely.** Four captures on the same unit:
-
-| Capture | Window | Thermostat mode | Button events |
-|---|---|---|---|
-| 1 | 3 min | on | 0 |
-| 2 | 19 s | off | 10 |
-| 3 | 8 min | on | 0 |
-| 4 | 10 s | off | 7 |
-
-They come back immediately when it is switched off. The device appears to
-repurpose the buttons for the thermostat UI rather than disabling them.
+sending multistate reports entirely.** This was consistent across every capture
+made on this unit: nothing from the buttons while it was on, normal reporting
+again the moment it was switched off. The device appears to repurpose the
+buttons for the thermostat UI rather than disabling them.
 
 ### Two thermostat protocols
 
@@ -154,11 +147,12 @@ permanently empty. They were removed for that reason.
 These were all hit while building this and cost real time, so they are written
 down.
 
-- **An Edge driver cannot reach the internet.** With the `lan` permission
-  granted a socket opens, but any hostname fails with `host or service not
-  provided, or not known`. DNS resolution is not implemented and sockets are
-  restricted to private addresses. Feeding the Secondary line from a weather
-  service is therefore impossible from inside a driver.
+- **No way was found to reach the internet from a driver.** With the `lan`
+  permission granted a socket opens, but every request to a hostname came back
+  with `host or service not provided, or not known`, which reads like name
+  resolution never happening. A raw public IP address was not tried, so this is
+  not a claim that it is impossible — only that feeding the Secondary line from
+  a weather service was not achieved.
 - **An Edge driver cannot see devices handled by another driver.** It can
   enumerate its own devices and nothing else. This is why feeding the Secondary
   line from a second sensor requires that sensor to be fingerprinted into the

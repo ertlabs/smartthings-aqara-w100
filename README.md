@@ -100,22 +100,13 @@ One sensor is claimed out of the box, the **SONOFF SNZB-02DR2**, so the feature 
 
 Readings go out as the sensor reports them, and the last known values are pushed immediately when you select *Linked sensor* or when the driver is reinstalled, so the line is never blank waiting for a sleepy sensor's next report.
 
-**Why not outside weather instead?** It was tried and measured. With the `lan` permission granted the driver opens a socket, but any hostname fails with `host or service not provided, or not known`. DNS resolution is not implemented in the Edge libraries and sockets are restricted to private addresses — an Edge driver cannot reach the internet at all. This is a platform boundary, not a missing feature.
+**Why not outside weather instead?** It was tried and did not work. With the `lan` permission granted the driver opens a socket, but every request to a hostname came back with `host or service not provided, or not known`, which reads like name resolution never happening. A raw public IP address was not tried, so this is not a claim that the door is bolted — only that no way through it was found. The linked-sensor approach came out of giving up on that one.
 
 ### Thermostat mode — the middle line
 
 **Thermostat mode (experimental)** turns on the middle line, with a mode icon and a setpoint, and lights the control indicator in the top-left corner of the display.
 
-It costs you the buttons. **While thermostat mode is on, the three buttons stop reporting entirely** — on this unit, measured four times across separate captures:
-
-| Capture | Thermostat mode | Button events |
-|---|---|---|
-| 1 | on | 0 |
-| 2 | off | 10 |
-| 3 | on | 0 |
-| 4 | off | 7 |
-
-The buttons come back the moment it is switched off. It is off by default for that reason.
+It costs you the buttons. **While thermostat mode is on, the three buttons stop reporting entirely.** This was consistent across every capture made on this unit: nothing from the buttons while it was on, normal reporting again the moment it was switched off. It is off by default for that reason.
 
 There is also no way to change the mode or setpoint from SmartThings. The device is supposed to send its thermostat state back to the hub, and the driver is supposed to echo it; this unit never sends it, so the capability tiles stayed permanently empty and were removed. The line shows a fixed default. The driver still answers that message if it ever arrives.
 

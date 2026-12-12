@@ -392,12 +392,12 @@ end
 -- ---------------------------------------------------------------------------
 -- NEDEN BURADA HAVA DURUMU KODU YOK
 -- ---------------------------------------------------------------------------
--- Secondary satirini bir hava servisinden beslemek denendi ve olcerek elendi.
--- Surucuye lan izni verilince soket aciliyor, ama istek su hatayla donuyor:
+-- Secondary satirini bir hava servisinden beslemek denendi, basarilamadi.
+-- Surucuye lan izni verilince soket aciliyor, ama alan adiyla yapilan her
+-- istek su hatayla donuyor:
 --     host or service not provided, or not known
--- SmartThings bunu bilerek engelliyor: Edge kutuphanelerinde DNS cozumlemesi
--- uygulanmamis ve soketler yalnizca ozel agdaki IP adreslerine baglanabiliyor.
--- Yani bir Edge surucusu internete cikamiyor. Kod hatasi degil, platform siniri.
+-- Bu, ad cozumlemesinin hic yapilmadigina benziyor. HAM BIR GENEL IP ADRESI
+-- DENENMEDI, yani "imkansiz" demiyoruz; yalnizca bir yol bulunamadi.
 --
 -- Calisan yol: dis sicakligi olcen sensoru de BU surucuye baglamak. Bir surucu
 -- baska surucudeki cihazi goremez ama kendi cihazlarini gorur. Asagidaki
