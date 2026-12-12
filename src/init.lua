@@ -66,6 +66,25 @@ local function pref_num(device, name, fallback)
 end
 
 -- ---------------------------------------------------------------------------
+-- Cihaz tipi
+-- ---------------------------------------------------------------------------
+-- Bu surucu iki ayri cihaz tipini yonetiyor: W100 ve ona deger besleyen
+-- bagli sicaklik/nem sensoru. Ayrimi profilden yapiyoruz; yalnizca W100
+-- profilinde button1 bileseni var.
+
+-- Ileri bildirim: asagidaki olcum isleyicileri bu ikisini, tanimlandiklari
+-- yerden once cagiriyor. Lua'da yerel bir degisken bildirilmeden once
+-- kullanilirsa genel degiskene bakar ve nil cikar; bu yuzden burada
+-- bildiriliyorlar, govdeleri asagida atanıyor.
+local push_to_w100
+local send_external_value
+
+local function is_w100(device)
+  local comps = device.profile and device.profile.components
+  return comps ~= nil and comps.button1 ~= nil
+end
+
+-- ---------------------------------------------------------------------------
 -- Olcum isleyicileri
 -- ---------------------------------------------------------------------------
 
@@ -82,6 +101,9 @@ local function temperature_handler(driver, device, value, zb_rx)
     value = celsius,
     unit = "C",
   }))
+  if not is_w100(device) then
+    push_to_w100(driver, device, "temperature", celsius)
+  end
 end
 
 local function humidity_handler(driver, device, value, zb_rx)
@@ -90,6 +112,9 @@ local function humidity_handler(driver, device, value, zb_rx)
   local percent = math.floor(raw / 100 + 0.5)
   dbg(device, string.format("nem: %d%% (ham %d)", percent, raw))
   device:emit_event(capabilities.relativeHumidityMeasurement.humidity(percent))
+  if not is_w100(device) then
+    push_to_w100(driver, device, "humidity", percent)
+  end
 end
 
 -- ---------------------------------------------------------------------------
@@ -336,6 +361,14 @@ local function configure_button_reporting(device)
 end
 
 local function do_configure(driver, device)
+  -- Bagli sensor bu surucuye ait ama W100 degil: binding, tus raporlamasi
+  -- ve lumi ayarlari onda yok. Platformun kendi varsayilanlari yetiyor.
+  if not is_w100(device) then
+    device.log.info("bagli sensor yapilandirildi")
+    device:send(TemperatureMeasurement.attributes.MeasuredValue:read(device))
+    device:send(RelativeHumidity.attributes.MeasuredValue:read(device))
+    return
+  end
   ensure_bindings(device)
   configure_button_reporting(device)
 
@@ -353,15 +386,289 @@ local function do_configure(driver, device)
   device:send(lumi.read(device, lumi.ATTR.SPECIAL_REPORT))
 end
 
+--- v2 DENEYSEL: termostat abonelıgini acar/kapatir.
+--- ACIKKEN cihazin ekranindaki orta satir goruntuleniyor, ama uc tus
+--- normal multistate raporu gondermeyi birakiyor. Ikisi birlikte olmuyor.
+-- ---------------------------------------------------------------------------
+-- NEDEN BURADA HAVA DURUMU KODU YOK
+-- ---------------------------------------------------------------------------
+-- Secondary satirini bir hava servisinden beslemek denendi ve olcerek elendi.
+-- Surucuye lan izni verilince soket aciliyor, ama istek su hatayla donuyor:
+--     host or service not provided, or not known
+-- SmartThings bunu bilerek engelliyor: Edge kutuphanelerinde DNS cozumlemesi
+-- uygulanmamis ve soketler yalnizca ozel agdaki IP adreslerine baglanabiliyor.
+-- Yani bir Edge surucusu internete cikamiyor. Kod hatasi degil, platform siniri.
+--
+-- Calisan yol: dis sicakligi olcen sensoru de BU surucuye baglamak. Bir surucu
+-- baska surucudeki cihazi goremez ama kendi cihazlarini gorur. Asagidaki
+-- "bagli sensor" bolumu bunu yapiyor.
+
+--- Bagli sensorun olcumunu, bu surucudeki W100'lerin Secondary satirina
+--- yazar. Surucu yalnizca KENDI cihazlarini gorebildigi icin sensorun de bu
+--- surucuye bagli olmasi sart; baska surucudeki bir cihaz gorunmez.
+function push_to_w100(driver, source, channel, value)
+  if source.preferences and source.preferences.linkToW100 == false then
+    return
+  end
+  local sent = 0
+  for _, dev in ipairs(driver:get_devices()) do
+    if is_w100(dev) then
+      local prefs = dev.preferences or {}
+      if prefs.secondarySource == "sensor" then
+        send_external_value(dev, channel, value)
+        sent = sent + 1
+      end
+    end
+  end
+  if sent > 0 then
+    source.log.info(string.format("bagli sensor -> %d W100: %s %s",
+      sent, channel, tostring(value)))
+  end
+end
+
+--- Hedef sicaklik adimi. Z2M varsayilani 0,5 derece.
+local SETPOINT_STEP = 0.5
+
+--- Cihazda tuttugumuz PMTSD durumundan TLV icin okunabilir hal uretir.
+local function thermostat_view(device)
+  local p = device:get_field("pmtsd_p") or 1
+  local m = device:get_field("pmtsd_m") or 0
+  local s = device:get_field("pmtsd_s") or 0
+  return {
+    mode     = (p == 1) and "off" or (lumi.PMTSD_MODES[m + 1] or "auto"),
+    setpoint = device:get_field("pmtsd_t") or 15,
+    fan      = lumi.PMTSD_FAN[s + 1] or "auto",
+    min      = 5,
+    max      = 30,
+  }
+end
+
+--- Eski (legacy) abonelık cercevesi. Yeni firmware'de yalnizca ESKI
+--- abonelıgi temizlemek icin kullaniyoruz.
+local function send_legacy_mode(device, on)
+  local frame = lumi.thermostat_mode_frame(device, on)
+  if frame == nil then
+    device.log.warn("legacy cerceve olusturulamadi (EUI yok)")
+    return
+  end
+  device.log.info(string.format("legacy termostat modu %s",
+    on and "ACILIYOR" or "KAPANIYOR"))
+  device:send(lumi.write_frame(device, frame))
+end
+
+--- Termostat abonelıgi. Z2M yeni firmware'de legacy cerceveyi DEGIL,
+--- 0x0175 + 0x0174 yazmalarini kullaniyor; E02'nin sebebi buydu.
+--- 12 Aralik 2026 olcumu: BU cihazda 0x0174 ve 0x0175 desteklenmiyor,
+--- ucunde de UNSUPPORTED_ATTRIBUTE dondu. Yani firmware eski ve legacy
+--- yol dogru olan. Yeni firmware yolunu yine de tutuyoruz, cunku OTA
+--- sonrasi degisebilir; ama varsayilan legacy.
+local function ha_supported(device)
+  return device:get_field("ha_supported") == true
+end
+
+local function apply_thermostat_mode(device, on)
+  local ha = ha_supported(device)
+
+  if on then
+    if ha then
+      local st = thermostat_view(device)
+      local tlv = lumi.thermostat_tlv(st)
+      device.log.info(string.format(
+        "termostat abonelıgi (yeni firmware): mod %s, hedef %.1f, fan %s, TLV: %s",
+        st.mode, st.setpoint, st.fan, lumi.hex(tlv)))
+      device:send(lumi.write(device, lumi.ATTR.HA_PROBE,
+        data_types.Uint16, math.floor(SETPOINT_STEP * 100 + 0.5)))
+      device:send(lumi.write(device, lumi.ATTR.THERMOSTAT_TLV,
+        data_types.OctetString, tlv))
+    else
+      send_legacy_mode(device, true)
+    end
+  else
+    send_legacy_mode(device, false)
+    if ha then
+      device:send(lumi.write(device, lumi.ATTR.THERMOSTAT_TLV,
+        data_types.OctetString, lumi.thermostat_unsubscribe_tlv()))
+    end
+  end
+
+  -- Yoklama. Cevap gelirse handler ha_supported'i isaretliyor; cihaz
+  -- desteklemiyorsa UNSUPPORTED_ATTRIBUTE donuyor ve handler hic calismiyor.
+  device:send(lumi.read(device, lumi.ATTR.HA_PROBE))
+end
+
+--- v2 DENEYSEL: ekranin EN ALTINDAKI "Secondary" satirini acar/kapatir.
+--- Ortadaki termostat satirindan ayri bir ozellik; tuslara mal olmuyor.
+local function apply_sensor_mode(device, external)
+  local frames = lumi.sensor_frames(device, external)
+  if frames == nil then
+    device.log.warn("harici sensor: cerceve olusturulamadi (EUI yok)")
+    return
+  end
+  device.log.info(string.format("harici sensor %s, %d cerceve",
+    external and "ACILIYOR" or "KAPANIYOR", #frames))
+  for i = 1, #frames do
+    device.log.info(string.format("  cerceve %d: %s", i, lumi.hex(frames[i])))
+    device:send(lumi.write_frame(device, frames[i]))
+  end
+  -- Sonucu okuyalim: 0x0172 salt okunur durum, harici aktifse degisiyor.
+  device:send(lumi.read(device, lumi.ATTR.SENSOR_MODE))
+end
+
+--- v2 DENEYSEL: Secondary satirinda gosterilecek degeri gonderir.
+function send_external_value(device, channel, value)
+  local frame = lumi.external_value_frame(device, channel, value)
+  if frame == nil then
+    device.log.warn("harici deger: cerceve olusturulamadi")
+    return
+  end
+  device.log.info(string.format("harici %s %.1f gonderiliyor, cerceve: %s",
+    channel, value, lumi.hex(frame)))
+  device:send(lumi.write_frame(device, frame))
+end
+
+--- Secondary satiri yeni acildiginda bos kaliyordu: oraya ancak bagli
+--- sensor BIR SONRAKI raporunu gonderdiginde yaziyorduk. Uyuyan bir
+--- sensorde bu yarim saati bulabiliyor (12 Aralik 2026 olcumu: surucu
+--- yeniden kuruldu, satir 03:00 boyunca bos kaldi, ancak sensor elle
+--- isitilinca doldu). Burada son bilinen degerleri hemen gonderiyoruz.
+local function seed_from_linked_sensors(driver, device)
+  if driver == nil then return end
+  for _, src in ipairs(driver:get_devices()) do
+    if not is_w100(src) and (src.preferences or {}).linkToW100 ~= false then
+      local t = src:get_latest_state("main",
+        capabilities.temperatureMeasurement.ID,
+        capabilities.temperatureMeasurement.temperature.NAME)
+      local h = src:get_latest_state("main",
+        capabilities.relativeHumidityMeasurement.ID,
+        capabilities.relativeHumidityMeasurement.humidity.NAME)
+      if type(t) == "table" then t = t.value end
+      if type(h) == "table" then h = h.value end
+      if t ~= nil or h ~= nil then
+        device.log.info("Secondary satiri son bilinen degerlerle dolduruluyor")
+      end
+      if t ~= nil then send_external_value(device, "temperature", t) end
+      if h ~= nil then send_external_value(device, "humidity", h) end
+      return
+    end
+  end
+end
+
+-- ---------------------------------------------------------------------------
+-- PMTSD: cihazin termostat arayuzu
+-- ---------------------------------------------------------------------------
+-- Termostat modu acikken tuslar bu arayuzu suruyor. Kullanici bir seyi
+-- degistirdiginde cihaz degeri gonderiyor ve hub'dan cevap bekliyor.
+-- Cevap gelmezse ekranda E02 cikiyor (Z2M kaynagindaki yorum: "Without
+-- acknowledgement and sending back the resulting values, the W100 blocks").
+--
+-- Bu bolum yalnizca cihaza CEVAP veriyor. SmartThings tarafinda termostat
+-- yetenegi (mod / fan / sicaklik kutulari) YOK: cihaz PMTSD'yi hic
+-- gondermedigi icin kutular bos kaliyordu, olcerek kaldirildi.
+
+local PMTSD_KEYS = { "p", "m", "t", "s", "d" }
+
+local function pmtsd_state(device)
+  return {
+    p = device:get_field("pmtsd_p") or 1,  -- 1 = kapali
+    m = device:get_field("pmtsd_m") or 0,  -- 0 = cool
+    t = device:get_field("pmtsd_t") or 24,
+    s = device:get_field("pmtsd_s") or 0,  -- 0 = auto
+    d = device:get_field("pmtsd_d") or 0,
+  }
+end
+
+local function store_pmtsd(device, pm)
+  for _, k in ipairs(PMTSD_KEYS) do
+    device:set_field("pmtsd_" .. k, pm[k], { persist = true })
+  end
+end
+
+--- Cihaza gecerli degerleri geri yazar. E02'yi onleyen sey bu.
+local function send_pmtsd(device, pm, ack_counter)
+  if ack_counter ~= nil then
+    device:send(lumi.write_frame(device, lumi.pmtsd_ack_frame(ack_counter)))
+  end
+  local frame, data = lumi.pmtsd_frame(device, pm)
+  device.log.info("PMTSD cevap: " .. data)
+  device:send(lumi.write_frame(device, frame))
+end
+
+--- 0x0175 yalnizca YENI firmware'de okunabiliyor. Cevap gelmesi tek
+--- basina yeterli isaret; eski firmware UNSUPPORTED_ATTRIBUTE donuyor ve
+--- bu islev hic cagrilmiyor.
+local function ha_probe_handler(driver, device, value, zb_rx)
+  if device:get_field("ha_supported") ~= true then
+    device.log.info("0x0175 okunabildi: firmware YENI, HA yoluna geciliyor")
+    device:set_field("ha_supported", true, { persist = true })
+  end
+end
+
+local function pmtsd_handler(driver, device, value, zb_rx)
+  local parsed = lumi.parse_pmtsd(value.value)
+  if parsed == nil then
+    dbg(device, "0xFFF2 geldi ama PMTSD imi yok: " .. lumi.hex(value.value))
+    return
+  end
+
+  local pm = pmtsd_state(device)
+  if parsed.request then
+    device.log.info("PMTSD: cihaz durum soruyor")
+  else
+    device.log.info("PMTSD cihazdan: " .. (parsed.raw or ""))
+    for _, k in ipairs(PMTSD_KEYS) do
+      if parsed.fields[k] ~= nil then pm[k] = parsed.fields[k] end
+    end
+    store_pmtsd(device, pm)
+  end
+  send_pmtsd(device, pm, parsed.ack_counter)
+end
+
+--- Surucu guncellenince ya da degistirilince abonelikleri yeniden kurar.
+--- Gerekli, cunku abonelik cihazin icinde duruyor ve icinde hub'in adresi
+--- var. Surucu degisince infoChanged tetiklenmiyor, tercih degismedigi icin
+--- de yeniden gonderilmiyordu; cihaz eski (ve bir donem hatali) adresle
+--- kalmis oluyordu. Z2M de configure adiminda ayni seyi yapiyor.
+local function do_configure_and_restore(driver, device)
+  do_configure(driver, device)
+  if not is_w100(device) then return end
+  local prefs = device.preferences or {}
+  if prefs.secondarySource == "sensor" then
+    device.log.info("abonelik yenileniyor: bagli sensor")
+    apply_sensor_mode(device, true)
+    seed_from_linked_sensors(driver, device)
+  end
+  if prefs.thermostatMode == true then
+    device.log.info("abonelik yenileniyor: termostat modu")
+    apply_thermostat_mode(device, true)
+  end
+end
+
 local function info_changed(driver, device, event, args)
+  if not is_w100(device) then return end
+  local old = args.old_st_store and args.old_st_store.preferences or {}
+  local prefs = device.preferences or {}
+
+  -- v2 DENEYSEL: once abonelık, sonra deger. Sirasi onemli; Z2M de
+  -- sensor external degilken deger komutlarini hic gondermiyor.
+  if old.secondarySource ~= prefs.secondarySource then
+    apply_sensor_mode(device, prefs.secondarySource == "sensor")
+    if prefs.secondarySource == "sensor" then
+      seed_from_linked_sensors(driver, device)
+    end
+  end
+
+  -- Ayri ozellik: ortadaki termostat satiri. ACIKKEN tuslar susuyor.
+  if old.thermostatMode ~= prefs.thermostatMode then
+    apply_thermostat_mode(device, prefs.thermostatMode == true)
+  end
+
   local watched = {
     "tempReportMode", "tempThreshold", "tempPeriod",
     "humiReportMode", "humiThreshold",
   }
-  local old = args.old_st_store and args.old_st_store.preferences or {}
 
   for _, key in ipairs(watched) do
-    if old[key] ~= device.preferences[key] then
+    if old[key] ~= prefs[key] then
       apply_lumi_settings(device)
       return
     end
@@ -369,6 +676,11 @@ local function info_changed(driver, device, event, args)
 end
 
 local function do_refresh(driver, device)
+  if not is_w100(device) then
+    device:send(TemperatureMeasurement.attributes.MeasuredValue:read(device))
+    device:send(RelativeHumidity.attributes.MeasuredValue:read(device))
+    return
+  end
   -- Baglamalari da tazeliyoruz: tus olaylari gelmiyorsa ilk suphe burasi.
   ensure_bindings(device)
   configure_button_reporting(device)
@@ -417,11 +729,11 @@ local w100_driver = {
 
   lifecycle_handlers = {
     added = device_added,
-    doConfigure = do_configure,
+    doConfigure = do_configure_and_restore,
     -- Sucuru degistirildiginde SmartThings doConfigure gondermiyor, sadece
     -- driverSwitched gonderiyor. Ayarlarin o yolda da yazilmasi icin ikisini
     -- de ayni islevle karsiliyoruz.
-    driverSwitched = do_configure,
+    driverSwitched = do_configure_and_restore,
     infoChanged = info_changed,
   },
 
@@ -456,6 +768,8 @@ local w100_driver = {
           config_readback_handler("temp_threshold", 100, "C"),
         [lumi.ATTR.TEMP_PERIOD] =
           config_readback_handler("temp_period", 1000, "sn"),
+        [lumi.ATTR.LUMI_FRAME] = pmtsd_handler,
+        [lumi.ATTR.HA_PROBE] = ha_probe_handler,
       },
     },
   },

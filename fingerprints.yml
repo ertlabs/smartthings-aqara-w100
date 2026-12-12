@@ -12,3 +12,14 @@ zigbeeManufacturer:
     manufacturer: LUMI
     model: lumi.sensor_ht.agl001
     deviceProfileName: w100
+
+  # SONOFF SNZB-02DR2 temperature / humidity sensor.
+  # Not an Aqara device: it is claimed here only so this driver can read it
+  # directly. An Edge driver cannot see devices handled by another driver,
+  # so feeding the W100 Secondary line from a sensor requires both to sit
+  # in the same driver.
+  - id: 'SONOFF/SNZB-02DR2'
+    deviceLabel: Linked TH Sensor
+    manufacturer: SONOFF
+    model: SNZB-02DR2
+    deviceProfileName: thsensor

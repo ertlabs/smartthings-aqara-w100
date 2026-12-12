@@ -112,6 +112,32 @@ preferences:
       maximum: 4000
       default: 3000
 
+  - name: secondarySource
+    title: Secondary line source
+    description: >-
+      Off: the bottom "Secondary" line is hidden. Linked sensor: the line shows
+      a temperature/humidity sensor handled by this same driver, so switch that
+      sensor to this driver first. The three buttons keep working either way.
+    required: false
+    preferenceType: enumeration
+    definition:
+      options:
+        # YAML'de tirnaksiz off/on/yes/no mantiksal deger olarak okunuyor;
+        # bu yuzden anahtar 'none'. Ekranda yine "Off" gorunuyor.
+        none: 'Off'
+        sensor: 'Linked sensor'
+      default: none
+  - name: thermostatMode
+    title: Thermostat mode (experimental)
+    description: >-
+      Shows the middle line of the display, with a mode icon and a setpoint.
+      This is a separate feature from the Secondary line. While it is on the
+      three buttons stop reporting: the device sends a payload that no public
+      integration decodes. Off by default.
+    required: false
+    preferenceType: boolean
+    definition:
+      default: false
   - name: logDebug
     title: 'Detailed logging'
     description: 'Writes every reading to the driver log. Off unless you are troubleshooting.'

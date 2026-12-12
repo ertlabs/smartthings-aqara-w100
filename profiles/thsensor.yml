@@ -1,0 +1,27 @@
+name: thsensor
+components:
+  - id: main
+    label: main
+    capabilities:
+      - id: temperatureMeasurement
+        version: 1
+      - id: relativeHumidityMeasurement
+        version: 1
+      - id: battery
+        version: 1
+      - id: refresh
+        version: 1
+    categories:
+      - name: Thermostat
+preferences:
+  - name: linkToW100
+    title: Feed the W100 Secondary line
+    description: >-
+      While this is on, every reading from this sensor is written to the
+      Secondary line of any W100 handled by this driver whose Secondary line
+      source is set to "Linked sensor". Put this sensor where you want the
+      Secondary line to report from.
+    required: false
+    preferenceType: boolean
+    definition:
+      default: true
