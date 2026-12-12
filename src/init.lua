@@ -9,10 +9,6 @@
 
 local capabilities = require "st.capabilities"
 local ZigbeeDriver = require "st.zigbee"
-local messages = require "st.zigbee.messages"
-local zb_const = require "st.zigbee.constants"
-local zdo_messages = require "st.zigbee.zdo"
-local mgmt_bind_req = require "st.zigbee.zdo.mgmt_bind_request"
 local zcl_clusters = require "st.zigbee.zcl.clusters"
 local data_types = require "st.zigbee.data_types"
 local cluster_base = require "st.zigbee.cluster_base"
@@ -23,7 +19,6 @@ local lumi = require "lumi"
 local TemperatureMeasurement = zcl_clusters.TemperatureMeasurement
 local RelativeHumidity = zcl_clusters.RelativeHumidity
 local PowerConfiguration = zcl_clusters.PowerConfiguration
-local Basic = zcl_clusters.Basic
 
 local MULTISTATE_INPUT_CLUSTER = 0x0012
 local PRESENT_VALUE_ATTR = 0x0055
@@ -112,7 +107,7 @@ local function special_report_handler(driver, device, value, zb_rx)
   for _, tag in ipairs(keys) do
     local v = tags[tag]
     if type(v) == "string" then v = "<" .. #v .. " bayt>" end
-    device.log.info(string.format("  TLV etiket 0x%02X = %s", tag, tostring(v)))
+    dbg(device, string.format("  TLV etiket 0x%02X = %s", tag, tostring(v)))
   end
 
   local mv = tags[lumi.TAG.BATTERY_MV]
@@ -139,7 +134,7 @@ local function special_report_handler(driver, device, value, zb_rx)
   if mv == nil and tags[0x66] ~= nil then
     local candidate = tags[0x66]
     if type(candidate) == "number" and candidate >= 0 and candidate <= 100 then
-      device.log.info(string.format(
+      dbg(device, string.format(
         "pil (TLV 0x66, dogrulanmamis): %d%%", candidate))
       device:emit_event(capabilities.battery.battery(candidate))
     end
@@ -169,13 +164,13 @@ local function battery_percentage_handler(driver, device, value, zb_rx)
   -- doldurulmuyor demek (11 Ara 2026'da olculdu: hem yuzde hem gerilim 0
   -- donuyor). Bunu "pil bitti" diye yazmak yanlis olur.
   if raw == nil or raw == 0 or raw == 0xFF then
-    device.log.info("pil (standart kume): bos donuyor, yok sayildi")
+    dbg(device, "pil (standart kume): bos donuyor, yok sayildi")
     return
   end
   -- ZCL bu alani yuzdenin iki kati olarak tanimlar (0-200).
   local percent = math.floor(raw / 2 + 0.5)
   if percent > 100 then percent = 100 end
-  device.log.info(string.format(
+  dbg(device, string.format(
     "pil (standart kume): %d%% (ham %d)", percent, raw))
   device:emit_event(capabilities.battery.battery(percent))
 end
@@ -184,7 +179,7 @@ local function battery_voltage_handler(driver, device, value, zb_rx)
   local raw = value.value
   if raw == nil or raw == 0 or raw == 0xFF then return end
   -- 100 mV birimli
-  device.log.info(string.format(
+  dbg(device, string.format(
     "pil gerilimi (standart kume): %d mV", raw * 100))
 end
 
@@ -260,10 +255,10 @@ local function config_readback_handler(attr_name, divisor, unit)
   return function(driver, device, value, zb_rx)
     local v = value.value
     if divisor and divisor ~= 1 then
-      device.log.info(string.format("%s = %s %s (ham %s)",
+      dbg(device, string.format("%s = %s %s (ham %s)",
         attr_name, tostring(v / divisor), unit or "", tostring(v)))
     else
-      device.log.info(string.format("%s = %s", attr_name, tostring(v)))
+      dbg(device, string.format("%s = %s", attr_name, tostring(v)))
     end
   end
 end
@@ -292,7 +287,7 @@ end
 local function ensure_bindings(device)
   local hub_eui = device.driver.environment_info.hub_zigbee_eui
 
-  device.log.info("baglamalar gonderiliyor: olcum + 0xFCC0 + tus ep 1/2/3")
+  dbg(device, "baglamalar gonderiliyor: olcum + 0xFCC0 + tus ep 1/2/3")
 
   device:send(device_management.build_bind_request(
     device, TemperatureMeasurement.ID, hub_eui))
@@ -312,67 +307,6 @@ local function ensure_bindings(device)
   end
 end
 
---- Cihazda kalmis termostat abonelıgini (PMTSD) iptal eder.
----
---- Abonelik acikken tuslar normal multistate raporu yerine sifreli yuk
---- gonderiyor, yani hic gorunmuyorlar. Abonelik fabrika sifirlamasini ve
---- Matter'dan Zigbee'ye gecisi atlatiyor, bu yuzden temiz gorunen bir
---- cihazda bile kalmis olabiliyor.
-local function clear_thermostat_subscription(device)
-  local raw = lumi.eui_bytes(device)
-  if raw == nil then
-    device.log.warn("EUI okunamadi, PMTSD iptali atlandi")
-    return
-  end
-
-  -- 11 Ara 2026'da olculdu: SmartThings'in device.zigbee_eui degeri zaten
-  -- okunabilir sirada (en anlamli bayt onde), yani Z2M'in ieeeAddr dizesiyle
-  -- ayni. Ters cevirmeye gerek yok.
-  device.log.info("EUI: " .. lumi.hex(raw))
-
-  local counter = (device:get_field("pmtsd_counter") or 0) + 1
-  if counter > 255 then counter = 1 end
-  device:set_field("pmtsd_counter", counter, { persist = true })
-
-  local body = lumi.build_legacy_mode_body(raw, false)
-  local frame = lumi.build_frame(0x44, counter, 0x04, body)
-
-  device.log.info(string.format(
-    "PMTSD iptali gonderiliyor (sayac %d, %d bayt): %s",
-    counter, #frame, lumi.hex(frame)))
-
-  device:send(lumi.write_frame(device, frame))
-end
-
---- Cihazin baglama tablosunu okutur (ZDO Mgmt_Bind_req).
----
---- Bind yanitinin "basarili" donmesi, kaydin DOGRU adrese yazildigini
---- kanitlamiyor. Bu istek cihazin gercekte ne tuttugunu gosteriyor: hangi
---- kume, hangi kaynak endpoint, hangi hedef. Tus olaylari gelmiyorsa
---- cevabi burada aramak gerekiyor.
-local function dump_binding_table(device)
-  device.log.info("hub EUI (bind hedefi): "
-    .. lumi.hex(device.driver.environment_info.hub_zigbee_eui))
-
-  local addr_header = messages.AddressHeader(
-    zb_const.HUB.ADDR,
-    zb_const.HUB.ENDPOINT,
-    device:get_short_address(),
-    zb_const.ZDO_ENDPOINT,
-    zb_const.ZDO_PROFILE_ID,
-    mgmt_bind_req.BINDING_TABLE_REQUEST_CLUSTER_ID)
-
-  local body = zdo_messages.ZdoMessageBody({
-    zdo_body = mgmt_bind_req.MgmtBindRequest(0),
-  })
-
-  device.log.info("baglama tablosu isteniyor")
-  device:send(messages.ZigbeeMessageTx({
-    address_header = addr_header,
-    body = body,
-  }))
-end
-
 --- Tus endpoint'leri icin raporlama yapilandirmasi gonderir.
 ---
 --- Bind TEK BASINA YETMIYOR. Cihaz, genMultistateInput.presentValue icin
@@ -385,7 +319,7 @@ end
 ---   azami aralik 0                       -> temiz calisiyor
 --- Bu yuzden asgari de azami de 0.
 local function configure_button_reporting(device)
-  device.log.info("tus raporlamasi yapilandiriliyor: ep 1/2/3, aralik 0/0")
+  dbg(device, "tus raporlamasi yapilandiriliyor: ep 1/2/3, aralik 0/0")
   for endpoint = 1, 3 do
     local message = cluster_base.configure_reporting(
       device,
@@ -444,23 +378,19 @@ local function do_refresh(driver, device)
   device:send(PowerConfiguration.attributes.BatteryPercentageRemaining:read(device))
   device:send(PowerConfiguration.attributes.BatteryVoltage:read(device))
 
-  -- Teshis: termostat modu hangi protokolle yonetiliyor?
-  -- 0x0175 cevap veriyorsa firmware yeni (0x0174 ile abonelik),
-  -- UNSUPPORTED_ATTRIBUTE donuyorsa eski (PMTSD cercevesi).
-  -- Bu mod ACIK oldugunda tuslar sifreli yuk gonderiyor ve gorunmez oluyor.
-  device:send(lumi.read(device, lumi.ATTR.HA_PROBE))
-  device:send(lumi.read(device, lumi.ATTR.THERMOSTAT_TLV))
-  device:send(lumi.read(device, lumi.ATTR.SENSOR_MODE))
+  -- Teshis okumalari yalnizca ayrintili kayit acikken. Uclunun de yanitini
+  -- isleyen bir handler yok, sadece ham kayda dusuyorlar; pilli bir cihazi
+  -- her refresh'te bunun icin uyandirmanin anlami yok.
+  -- 0x0175 cevap veriyorsa firmware yeni, UNSUPPORTED_ATTRIBUTE donuyorsa eski.
+  if device.preferences and device.preferences.logDebug == true then
+    device:send(lumi.read(device, lumi.ATTR.HA_PROBE))
+    device:send(lumi.read(device, lumi.ATTR.THERMOSTAT_TLV))
+    device:send(lumi.read(device, lumi.ATTR.SENSOR_MODE))
+  end
 
-  -- Cocuk kilidi icin burada yapilacak bir sey yok: cihazin kendi yerel
-  -- islevi, arti ve eksi birlikte basili tutularak acilip kapaniyor.
-  -- Bir donem calismiyor gorunmesinin sebebi eksi tusunun kaydedilmemesiydi,
-  -- yani kombinasyon hic tamamlanmiyordu. Ayri bir sorun degildi.
-  --
-  -- Uygulamadan acip kapatmak mumkun degil. 0xFCC0 uzerinde onerilen iki
-  -- attribute 11 Aralik 2026'da okundu, ikisi de UNSUPPORTED_ATTRIBUTE
-  -- dondu: 0x0277 ve 0x0202. Zigbee2MQTT'nin W100 tanimi da cocuk kilidi
-  -- icin bir attribute tanimlamiyor. Kilit yalnizca cihazin icinde yasiyor.
+  -- Cocuk kilidi burada yok, cunku cihazin disina cikmiyor: arti ve eksi
+  -- birlikte basili tutularak acilip kapaniyor, uygulamadan okunamiyor.
+  -- Onerilen iki attribute da UNSUPPORTED_ATTRIBUTE donuyor.
 
   -- Refresh ayni zamanda "ayarlari yeniden yaz" dugmesi gorevi goruyor.
   -- Pilli cihaz ilk yazmayi kacirmis olabilir; bu her zaman elle tekrar

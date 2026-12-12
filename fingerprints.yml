@@ -1,8 +1,7 @@
 zigbeeManufacturer:
-  # Aqara Climate Sensor W100 / TH-S04D
-  # Zigbee model dizesi Hubitat ve Zigbee2MQTT'de "lumi.sensor_ht.agl001" olarak
-  # dogrulandi. Uretici dizesi bazi cihazlarda "Aqara", bazilarinda "LUMI"
-  # geliyor; ikisini de tanimliyoruz.
+  # Aqara Climate Sensor W100 / TH-S04D.
+  # Some units report the manufacturer string as "Aqara" and others as "LUMI",
+  # so both are matched.
   - id: 'Aqara/lumi.sensor_ht.agl001'
     deviceLabel: Aqara W100
     manufacturer: Aqara

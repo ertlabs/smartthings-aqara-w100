@@ -21,7 +21,7 @@ components:
     categories:
       - name: RemoteController
   - id: button2
-    label: Orta
+    label: Center
     capabilities:
       - id: button
         version: 1
@@ -37,21 +37,21 @@ components:
 
 preferences:
   - name: tempReportMode
-    title: 'Sicaklik bildirim modu'
-    description: 'Cihazin sicakligi hangi kurala gore bildirecegi'
+    title: 'Temperature reporting mode'
+    description: 'When the device sends a temperature reading.'
     required: false
     preferenceType: enumeration
     definition:
       options:
-        '0': 'Kapali'
-        '1': 'Sadece esik'
-        '2': 'Sadece periyot'
-        '3': 'Esik + periyot'
+        '0': 'Off'
+        '1': 'On change only'
+        '2': 'On interval only'
+        '3': 'On change and interval'
       default: '3'
 
   - name: tempThreshold
-    title: 'Sicaklik esigi (0,1 C adimli)'
-    description: '2 = 0,2 C. Bu kadar sapma olunca hemen bildirir. Aralik 2-30.'
+    title: 'Temperature change (0.1 C steps)'
+    description: 'How far the reading must move to report at once. 2 means 0.2 C. Range 2-30.'
     required: false
     preferenceType: integer
     definition:
@@ -60,8 +60,8 @@ preferences:
       default: 2
 
   - name: tempPeriod
-    title: 'Sicaklik periyodu (saniye)'
-    description: 'Hicbir sey degismese de bu kadar sonra bildirir (kalp atisi).'
+    title: 'Temperature interval (seconds)'
+    description: 'Reports after this long even when nothing changes. Range 1-600.'
     required: false
     preferenceType: integer
     definition:
@@ -70,20 +70,21 @@ preferences:
       default: 300
 
   - name: humiReportMode
-    title: 'Nem bildirim modu'
+    title: 'Humidity reporting mode'
+    description: 'When the device sends a humidity reading.'
     required: false
     preferenceType: enumeration
     definition:
       options:
-        '0': 'Kapali'
-        '1': 'Sadece esik'
-        '2': 'Sadece periyot'
-        '3': 'Esik + periyot'
+        '0': 'Off'
+        '1': 'On change only'
+        '2': 'On interval only'
+        '3': 'On change and interval'
       default: '1'
 
   - name: humiThreshold
-    title: 'Nem esigi (%)'
-    description: 'Aralik 2-10.'
+    title: 'Humidity change (%)'
+    description: 'How far the reading must move to report at once. Range 2-10.'
     required: false
     preferenceType: integer
     definition:
@@ -92,8 +93,8 @@ preferences:
       default: 5
 
   - name: battMinMv
-    title: 'Pil %0 gerilimi (mV)'
-    description: 'Yuzde hesabinin alt siniri. 2 AAA icin 2200 makul.'
+    title: 'Battery empty voltage (mV)'
+    description: 'Lower bound of the percentage estimate. 2200 suits two AAA cells.'
     required: false
     preferenceType: integer
     definition:
@@ -102,8 +103,8 @@ preferences:
       default: 2200
 
   - name: battMaxMv
-    title: 'Pil %100 gerilimi (mV)'
-    description: 'Yuzde hesabinin ust siniri. 2 AAA icin 3000 makul.'
+    title: 'Battery full voltage (mV)'
+    description: 'Upper bound of the percentage estimate. 3000 suits two AAA cells.'
     required: false
     preferenceType: integer
     definition:
@@ -112,8 +113,9 @@ preferences:
       default: 3000
 
   - name: logDebug
-    title: 'Ayrintili kayit (CLI)'
+    title: 'Detailed logging'
+    description: 'Writes every reading to the driver log. Off unless you are troubleshooting.'
     required: false
     preferenceType: boolean
     definition:
-      default: true
+      default: false
