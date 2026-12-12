@@ -36,7 +36,7 @@ The device must be paired as **Zigbee**. If it is currently on Thread/Matter, fa
 
 1. Accept the channel invitation with the Samsung account that owns your hub:
 
-   **CHANNEL_INVITATION_URL**
+   <https://bestow-regional.api.smartthings.com/invite/Bxlrr5GgQ4lP>
 
 2. Enroll your hub in the channel.
 3. Under the enrolled hub, open **Available Drivers** and install *Aqara Climate Sensor W100*.
