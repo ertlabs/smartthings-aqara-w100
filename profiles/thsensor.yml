@@ -13,6 +13,16 @@ components:
         version: 1
     categories:
       - name: Thermostat
+metadata:
+  # Kart gorunumu. Otomatik uretilen tanim karta yalnizca ILK yetenegi
+  # koyuyor, yani sadece sicakligi. Asagidaki tanim sicakligi ve nemi
+  # birlikte gosteriyor; yapisi Samsung'un kendi nem sensoru tanimindan
+  # alindi: iki durum da composite, nem durumunun kendi etiketi var.
+  # 13 Aralik 2026'da olculdu; composite olmadan uygulama cihaza
+  # erisemez hale geliyor.
+  vid: 4f0aa134-67cb-3918-be00-cf24ca7ec4a1
+  mnmn: SmartThingsCommunity
+
 preferences:
   - name: linkToW100
     title: Feed the W100 Secondary line

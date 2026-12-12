@@ -35,6 +35,16 @@ components:
     categories:
       - name: RemoteController
 
+metadata:
+  # Kart gorunumu. Otomatik uretilen tanim karta yalnizca ILK yetenegi
+  # koyuyor, yani sadece sicakligi. Asagidaki tanim sicakligi ve nemi
+  # birlikte gosteriyor; yapisi Samsung'un kendi nem sensoru tanimindan
+  # alindi: iki durum da composite, nem durumunun kendi etiketi var.
+  # 13 Aralik 2026'da olculdu; composite olmadan uygulama cihaza
+  # erisemez hale geliyor.
+  vid: b58e4db6-2087-30b2-972d-125252d261e7
+  mnmn: SmartThingsCommunity
+
 preferences:
   - name: tempReportMode
     title: 'Temperature reporting mode'

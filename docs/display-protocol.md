@@ -166,6 +166,23 @@ down.
 - **Driver permissions are fixed when the driver is created.** Adding `lan`
   to an existing driver fails with `400 BadRequestError: Permissions have been
   modified`. A new driver, with a new package key, is the only way.
+- **The auto-generated device presentation puts only the first capability on
+  the dashboard card.** A temperature/humidity sensor therefore shows
+  temperature alone. To show both, create a device config with two dashboard
+  states and reference it from the profile:
+
+  ```yaml
+  metadata:
+    vid: <presentation id>
+    mnmn: SmartThingsCommunity
+  ```
+
+  Both states must be `composite: true`, and the second needs its own label
+  (`"  {{humidity.value}} {{humidity.unit}}"`, two leading spaces). With
+  `composite: false` the app stops being able to open the device at all — it
+  reports the device as unreachable until the profile is reverted. Note also
+  that `smartthings devices:presentation` can return a stale presentation; the
+  device record's own `presentationId` field is the reliable one.
 - **Package and preference descriptions are capped at 300 characters.**
 - **In the profile YAML, an unquoted `off` is a boolean.** An enumeration option
   keyed `off:` becomes `False:`. Quote it, or key it something else.
