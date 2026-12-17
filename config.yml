@@ -1,5 +1,6 @@
 name: 'Aqara Climate Sensor W100'
 packageKey: 'aqara-w100-th-s04d'
 description: 'Aqara Climate Sensor W100 (TH-S04D): temperature, humidity, battery, three buttons, Aqara-native reporting settings, and the display Secondary line fed from a linked sensor'
+vendorSupportInformation: 'https://github.com/ertlabs/smartthings-aqara-w100'
 permissions:
   zigbee: {}
